@@ -73,32 +73,166 @@ fn main() {
         }
     }
     let sqrt: usize = (lights.len() as f64).sqrt() as usize;
+    let mut grid = vec![vec![0; sqrt]; sqrt];
     let max = sqrt * 2 - 1;
-    let cnrs: Vec<_> = lights.iter().filter(|x| x.sides.len() == 2).collect();
-    let mut paths = Vec::new();
+    let mut cnrs: Vec<_> = lights
+        .iter()
+        .filter(|x| x.sides.len() == 2)
+        .cloned()
+        .collect();
     let cnr_1 = lights
         .iter()
         .position(|x| x.center == cnrs[0].center)
         .unwrap();
-    let chain_1 = chain(&lights, cnr_1, &[], cnrs[1].center, &mut paths, max);
-    paths.clear();
-    let chain_2 = chain(&lights, cnr_1, &[], cnrs[2].center, &mut paths, max);
-    paths.clear();
-    let chain_3 = chain(&lights, cnr_1, &[], cnrs[3].center, &mut paths, max);
-    println!("{chain_1:?} {chain_2:?} {chain_3:?}");
-    let cnr_1 = lights
+    let chain_1 = chain(&lights, cnr_1, &[], cnrs[3].center, &mut vec![], max).unwrap_or_default();
+    for (idx, itm) in chain_1.iter().enumerate() {
+        if idx % 2 == 0 {
+            grid[idx / 2][idx / 2] = *itm;
+        } else {
+            // grid[idx / 2 + 1][idx / 2] = *itm;
+        }
+    }
+    let cnr_2 = lights
         .iter()
         .position(|x| x.center == cnrs[1].center)
         .unwrap();
-    paths.clear();
-    let chain_1 = chain(&lights, cnr_1, &[], cnrs[0].center, &mut paths, max);
-    paths.clear();
-    let chain_2 = chain(&lights, cnr_1, &[], cnrs[2].center, &mut paths, max);
-    paths.clear();
-    let chain_3 = chain(&lights, cnr_1, &[], cnrs[3].center, &mut paths, max);
-
+    let chain_2 = chain(&lights, cnr_2, &[], cnrs[2].center, &mut vec![], max).unwrap_or_default();
+    for (idx, itm) in chain_2.iter().enumerate() {
+        if idx % 2 == 0 {
+            grid[sqrt - 1 - (idx / 2)][idx / 2] = *itm;
+        } else {
+            // grid[sqrt - 1 - (idx / 2)][idx / 2 + 1] = *itm;
+        }
+    }
+    let mut side = sqrt;
+    let mut ind = 0;
+    while !lights.is_empty() {
+        let mut edges: Vec<Light> = lights
+            .iter()
+            .filter(|x| x.sides.len() < 4)
+            .cloned()
+            .collect();
+        lights.retain(|x| x.sides.len() == 4);
+        let i_edges: Vec<_> = edges.iter().map(|x| x.center).collect();
+        for edge in &mut edges {
+            for x in &mut lights {
+                x.sides.retain(|x| *x != edge.center);
+            }
+            edge.sides.retain(|x| i_edges.iter().any(|y| x == y));
+        }
+        // dbg!(&cnrs);
+        // cnrs = dbg!(&edges)
+        //     .iter()
+        //     .filter(|x| cnrs.iter().any(|y| y.center == x.center))
+        //     .cloned()
+        //     .collect();
+        // dbg!(&cnrs);
+        let cnrs = [
+            grid[ind][ind],
+            grid[sqrt - ind - 1][sqrt - ind - 1],
+            grid[ind][sqrt - ind - 1],
+            grid[sqrt - ind - 1][ind],
+        ];
+        let c1 = chain_1
+            .iter()
+            .filter(|x| cnrs.iter().any(|y| y == *x))
+            .collect::<Vec<_>>();
+        let c2 = chain_2
+            .iter()
+            .filter(|x| cnrs.iter().any(|y| y == *x))
+            .collect::<Vec<_>>();
+        for c1 in c1 {
+            for c2 in &c2 {
+                if let Some(chain) = chain_edges(
+                    &edges,
+                    edges.iter().position(|x| x.center == *c1).unwrap(),
+                    &[],
+                    **c2,
+                    side,
+                ) {
+                    if chain[0] == grid[ind][ind] {
+                        if chain[side - 1] == grid[sqrt - ind - 1][ind] {
+                            for (idx, c) in chain.iter().enumerate() {
+                                grid[ind + idx][ind] = *c;
+                            }
+                        } else {
+                            for (idx, c) in chain.iter().enumerate() {
+                                grid[ind][ind + idx] = *c;
+                            }
+                        }
+                    } else if chain[side - 1] == grid[sqrt - ind - 1][ind] {
+                        for (idx, c) in chain.iter().enumerate() {
+                            grid[sqrt - ind - 1][sqrt - ind - idx - 1] = *c;
+                        }
+                    } else {
+                        for (idx, c) in chain.iter().enumerate() {
+                            grid[sqrt - ind - idx - 1][sqrt - ind - 1] = *c;
+                        }
+                    }
+                }
+            }
+        }
+        side = side.saturating_sub(2);
+        ind += 1;
+    }
+    disp(&grid);
+    idx(&grid, 1);
+    idx(&grid, 2);
+    idx(&grid, 3);
+    idx(&grid, 2026);
     // println!("{:?}", s.iter().filter(|x| x.is_cnr()).collect::<Vec<_>>());
-    println!("{chain_1:?} {chain_2:?} {chain_3:?}");
+    // println!("{grid:?}");
+}
+
+fn idx(grid: &[Vec<u32>], val: u32) {
+    (0..grid.len()).for_each(|i| {
+        let c = &grid[i];
+        (0..c.len()).for_each(|j| {
+            if c[j] == val {
+                println!("{val}: {} {}", 20 + i, c.len() - j + 25);
+            }
+        });
+    });
+}
+
+fn disp(grid: &[Vec<u32>]) {
+    for row in grid {
+        for cell in row {
+            print!("{cell:04},");
+        }
+        println!();
+    }
+}
+
+fn chain_edges(
+    edges: &[Light],
+    idx: usize,
+    prior: &[u32],
+    to: u32,
+    max: usize,
+) -> Option<Vec<u32>> {
+    let mut prior = prior.to_vec();
+    let light = &edges[idx];
+    prior.push(light.center);
+    if prior.len() > max {
+        return None;
+    } else if light.center == to {
+        return Some(prior);
+    }
+    for side in &light.sides {
+        if !prior.contains(side)
+            && let Some(x) = chain_edges(
+                edges,
+                edges.iter().position(|x| x.center == *side).unwrap(),
+                &prior,
+                to,
+                max,
+            )
+        {
+            return Some(x);
+        }
+    }
+    None
 }
 
 fn chain(
@@ -108,7 +242,7 @@ fn chain(
     to: u32,
     paths: &mut Vec<(u32, usize)>,
     max: usize,
-) -> Option<u32> {
+) -> Option<Vec<u32>> {
     let light = &lights[idx];
     let mut prior = prior.to_vec();
     prior.push(light.center);
@@ -150,28 +284,26 @@ fn chain(
     if len > max || light.sides.len() < 4 && (len > 2 && len < max - 1) {
         return None;
     } else if len == max && light.center == to {
-        return Some(prior[max / 2]);
+        return Some(prior);
     }
     for side in &light.sides {
-        if !prior.contains(side) {
-            match chain(
+        if !prior.contains(side)
+            && let Some(x) = chain(
                 lights,
                 lights.iter().position(|x| x.center == *side).unwrap(),
                 &prior,
                 to,
                 paths,
                 max,
-            ) {
-                Some(x) => return Some(x),
-                // Err(x) if x != 0 => not.push(x),
-                _ => {}
-            }
+            )
+        {
+            return Some(x);
         }
     }
     None
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Light {
     center: u32,
     sides: Vec<u32>,
